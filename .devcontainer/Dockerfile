@@ -11,11 +11,32 @@ RUN apt-get update && apt-get install -y \
     findutils \
     git \
     unzip \
+    ca-certificates \
+    gnupg \
     npm \
     rustup \
     build-essential \
     openssl \
     pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# Java 17 for the agent, from the Ubuntu archive (universe). The agent's Scala
+# 3.2.2 compiler cannot run on JDK 21+, and the distribution default JDK is
+# newer, so 17 is pinned explicitly.
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+
+# sbt is not packaged in Ubuntu's archive, so install it from its official apt
+# repository. Resolving the private ssm-client artifact from GitHub Packages
+# needs GITHUB_TOKEN in the environment (forwarded by devcontainer.json).
+RUN curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x2EE0EA64E40A89B84B2DF73499E82A75642AC823" \
+        | gpg --dearmor -o /usr/share/keyrings/sbt-archive-keyring.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/sbt-archive-keyring.gpg] https://repo.scala-sbt.org/scalasbt/debian all main" \
+        > /etc/apt/sources.list.d/sbt.list \
+    && apt-get update \
+    && apt-get install -y sbt \
     && rm -rf /var/lib/apt/lists/*
 
 # Headless Chromium for the Playwright e2e suite. Ubuntu's own chromium package
