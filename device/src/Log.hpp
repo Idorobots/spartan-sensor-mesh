@@ -31,6 +31,13 @@ class Log {
  private:
   LogLevel currLevel = NONE;
 
+  void printFormatted(const char *input, ...) {
+    va_list args;
+    va_start(args, input);
+    thePrint(input, args);
+    va_end(args);
+  }
+
  public:
   void setLevel(LogLevel level) {
     currLevel = level;
@@ -89,8 +96,7 @@ class Log {
   }
 
   void print(String message) {
-    va_list args;
-    thePrint(message.c_str(), args);
+    printFormatted("%s", message.c_str());
   }
 
   void println(String message) {

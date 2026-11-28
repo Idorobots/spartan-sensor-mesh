@@ -1,11 +1,5 @@
-#include <cassert>
-#include <iostream>
-#include <limits>
+#include "host/Test.hpp"
 #include "Device.hpp"
-
-TestESP ESP;
-JSONVar undefined;
-TestJSON JSON;
 
 class StringOutput: public Print {
 public:
@@ -46,7 +40,7 @@ size_t occurrences(const std::string &body, const std::string &text) {
 
 void testEmpty() {
   Device device("desktop", "PiWM", "Scala Agent", "password");
-  assert(render(device).empty());
+  CHECK(render(device).empty());
 }
 
 void testValuesAndCounters() {
@@ -56,7 +50,7 @@ void testValuesAndCounters() {
   reading.setStatus("ok");
   device.attach(&reading);
   const std::string labels = "{group=\"PiWM\",model=\"desktop\",name=\"Scala Agent\",reading_name=\"UPS Battery\",status=\"ok\"}";
-  assert(render(device) ==
+  CHECK(render(device) ==
     "# HELP ssm_nut_battery_charge Current value of the \"UPS Battery\" reading.\n"
     "# TYPE ssm_nut_battery_charge gauge\n"
     "ssm_nut_battery_charge" + labels + " 87\n"
@@ -79,18 +73,18 @@ void testGroupingAndUnits() {
   device.attach(&eur);
   device.attach(&unitless);
   std::string body = render(device);
-  assert(occurrences(body, "# HELP ssm_currency_feed_pln_pln ") == 1);
-  assert(occurrences(body, "# TYPE ssm_currency_feed_pln_pln gauge\n") == 1);
-  assert(occurrences(body, "# TYPE ssm_currency_feed_pln_errors_total counter\n") == 1);
-  assert(occurrences(body, "# TYPE ssm_currency_feed_pln_measurements_total counter\n") == 1);
+  CHECK(occurrences(body, "# HELP ssm_currency_feed_pln_pln ") == 1);
+  CHECK(occurrences(body, "# TYPE ssm_currency_feed_pln_pln gauge\n") == 1);
+  CHECK(occurrences(body, "# TYPE ssm_currency_feed_pln_errors_total counter\n") == 1);
+  CHECK(occurrences(body, "# TYPE ssm_currency_feed_pln_measurements_total counter\n") == 1);
   size_t family = body.find("# TYPE ssm_currency_feed_pln_pln gauge\n");
   size_t next = body.find("# HELP", family);
   std::string samples = body.substr(family, next - family);
-  assert(samples.find("reading_name=\"USD\",status=\"init\"} 3.75\n") != std::string::npos);
-  assert(samples.find("reading_name=\"EUR\",status=\"init\"} 4.25\n") != std::string::npos);
-  assert(body.find("# TYPE ssm_sensor_temperature_c gauge\n") != std::string::npos);
-  assert(body.find("reading_name=\"Other\",status=\"init\"} -0.125\n") != std::string::npos);
-  assert(body.find("# TYPE ssm_sensor_ratio gauge\n") != std::string::npos);
+  CHECK(samples.find("reading_name=\"USD\",status=\"init\"} 3.75\n") != std::string::npos);
+  CHECK(samples.find("reading_name=\"EUR\",status=\"init\"} 4.25\n") != std::string::npos);
+  CHECK(body.find("# TYPE ssm_sensor_temperature_c gauge\n") != std::string::npos);
+  CHECK(body.find("reading_name=\"Other\",status=\"init\"} -0.125\n") != std::string::npos);
+  CHECK(body.find("# TYPE ssm_sensor_ratio gauge\n") != std::string::npos);
 }
 
 void testEscapingAndPrecision() {
@@ -99,12 +93,12 @@ void testEscapingAndPrecision() {
   reading.setStatus("error");
   device.attach(&reading);
   std::string body = render(device);
-  assert(body.find("# HELP ssm__a_b__x_y_v Current value of the \"probe\"\\\\\\nline\" reading.\n") != std::string::npos);
-  assert(body.find("{group=\"group\\nline\",model=\"model\\\\path\",name=\"device\\\"name\",reading_name=\"probe\\\"\\\\\\nline\",status=\"error\"}") != std::string::npos);
+  CHECK(body.find("# HELP ssm__a_b__x_y_v Current value of the \"probe\"\\\\\\nline\" reading.\n") != std::string::npos);
+  CHECK(body.find("{group=\"group\\nline\",model=\"model\\\\path\",name=\"device\\\"name\",reading_name=\"probe\\\"\\\\\\nline\",status=\"error\"}") != std::string::npos);
   size_t sample = body.find("\nssm__a_b__x_y_v{");
   size_t number = body.find("} ", sample) + 2;
-  assert(std::stof(body.substr(number)) == reading.value()->last());
-  assert(body.back() == '\n');
+  CHECK(std::stof(body.substr(number)) == reading.value()->last());
+  CHECK(body.back() == '\n');
 }
 
 void testNonFiniteValues() {
@@ -116,16 +110,17 @@ void testNonFiniteValues() {
   device.attach(&positive);
   device.attach(&negative);
   std::string body = render(device);
-  assert(body.find("} NaN\n") != std::string::npos);
-  assert(body.find("} +Inf\n") != std::string::npos);
-  assert(body.find("} -Inf\n") != std::string::npos);
+  CHECK(body.find("} NaN\n") != std::string::npos);
+  CHECK(body.find("} +Inf\n") != std::string::npos);
+  CHECK(body.find("} -Inf\n") != std::string::npos);
 }
 
 int main() {
-  testEmpty();
-  testValuesAndCounters();
-  testGroupingAndUnits();
-  testEscapingAndPrecision();
-  testNonFiniteValues();
-  std::cout << "All 5 firmware metrics checks passed.\n";
+  return runTests({
+    {"empty metrics", testEmpty},
+    {"metric values and counters", testValuesAndCounters},
+    {"metric grouping and units", testGroupingAndUnits},
+    {"metric escaping and precision", testEscapingAndPrecision},
+    {"non-finite metric values", testNonFiniteValues},
+  });
 }

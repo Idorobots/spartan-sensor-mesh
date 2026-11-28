@@ -59,7 +59,13 @@ Task* Scheduler::spawn(String name, Priority priority, Function f) {
   Task *pid = new Task(this, name, priority, f);
   pid->vTime = this->minVTime(); // Not to starve other running processes.
 
-  this->running = new List<Task*>(pid, this->running);
+  // Keep the current task at the head if it spawns another task mid-callback.
+  // Both tasks have the same minimum virtual time, so the list stays sorted.
+  if (this->running == nullptr) {
+    this->running = new List<Task*>(pid, nullptr);
+  } else {
+    this->running->next = new List<Task*>(pid, this->running->next);
+  }
   return pid;
 }
 
@@ -94,9 +100,21 @@ inline void moveHead(List<Task*> **from, List<Task*> **to) {
   *to = head;
 }
 
+inline void deleteHead(List<Task*> **list) {
+  List<Task*> *head = *list;
+  *list = head->next;
+  head->next = nullptr;
+  delete head->item;
+  delete head;
+}
+
 void Scheduler::wake(Timestamp time) {
-  while (this->waiting != nullptr && this->waiting->item->wTime < time) {
+  while (this->waiting != nullptr && this->waiting->item->wTime <= time) {
     Task *t = this->waiting->item;
+    if (t->state == KILLED) {
+      deleteHead(&this->waiting);
+      continue;
+    }
     t->state = RUNNING;
     t->wTime = 0;
     t->vTime = this->minVTime(); // Not to starve other running processes.
@@ -117,10 +135,12 @@ void Scheduler::run() {
 
   Timestamp start = now();
   Timestamp delta = 0;
-  do {
-    t->fun(t);
-    delta = now() - start;
-  } while(t->state == RUNNING && delta < this->timeSlice);
+  if (t->state == RUNNING) {
+    do {
+      t->fun(t);
+      delta = now() - start;
+    } while(t->state == RUNNING && delta < this->timeSlice);
+  }
 
   t->updateTime(delta);
 
@@ -134,13 +154,8 @@ void Scheduler::run() {
       this->rescheduleWaiting();
       break;
 
-    case KILLED: {
-        List<Task*> *killed = this->running;
-        this->running = killed->next;
-        killed->next = nullptr;
-        delete killed->item;
-        delete killed;
-      }
+    case KILLED:
+      deleteHead(&this->running);
       break;
   }
 }
@@ -185,6 +200,9 @@ String Scheduler::taskToString(Task *t, Timestamp delta) {
 void Scheduler::monitor() {
   Timestamp currTime = this->now();
   Timestamp delta = currTime - this->monitorTime;
+  if (delta == 0) {
+    return;
+  }
   Timestamp total = 0;
   this->monitorTime = currTime;
 
