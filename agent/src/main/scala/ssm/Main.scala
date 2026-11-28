@@ -34,6 +34,7 @@ object Main extends ResourceApp.Forever:
       routes = Router(
         "/api/mesh" -> MeshApi.routes(mdns),
         "/api/data" -> DataApi.routes(node),
+        "/api/metrics" -> MetricsApi.routes(node),
         "/" -> fileService(FileService.Config(config.rest.dataPath))
       ).orNotFound
       cors = CORS.policy.withAllowOriginAll(routes)

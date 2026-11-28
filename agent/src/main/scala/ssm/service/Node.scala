@@ -24,16 +24,17 @@ object Node:
   private[service] class ReadingsBuilder(config: List[ConfigSensorsInner], currencyApi: DDGCurrencyApi, nutCli: NUTCli):
     def build: List[ObservableReadingConfig] =
       config.flatMap {
-        case ConfigSensorsInner("currency", true, samplingInterval, _, readings) =>
+        case ConfigSensorsInner(sensorType, true, samplingInterval, _, readings) if sensorType == "currency" =>
           readings.map {
             case ReadingConfig(target, source, averaging, widgetConfig) =>
               ObservableReadingConfig(
-                ObservableReading("ddg", "currency", source, currencyApi.latest(source, target), target, 0, 1000, widgetConfig),
+                // NOTE The model/type mirror the device convention: model is the sensor type, type is the reading type.
+                ObservableReading(sensorType, target, source, currencyApi.latest(source, target), target, 0, 1000, widgetConfig),
                 samplingInterval.toInt.millis,
                 averaging.toInt
               )
           }
-        case ConfigSensorsInner("network-ups-tools", true, samplingInterval, connection, readings) =>
+        case ConfigSensorsInner(sensorType, true, samplingInterval, connection, readings) if sensorType == "network-ups-tools" =>
           (for
             // FIXME This is pretty fragile, could use a better way to pass config to the integrations.
             upsName <- connection("upsName").as[String]
@@ -49,8 +50,8 @@ object Node:
                   case _ => ""
                 }
                 ObservableReadingConfig(
-                  // TODO Could actually populate the model name and type using the UPS provided values.
-                  ObservableReading("nut", "ups", name, nutCli.fetch(ups, variable), unit, 0, 100, widgetConfig),
+                  // NOTE The model/type mirror the device convention: model is the sensor type, type is the reading type.
+                  ObservableReading(sensorType, variable, name, nutCli.fetch(ups, variable), unit, 0, 100, widgetConfig),
                   samplingInterval.toInt.millis,
                   averaging.toInt
                 )
