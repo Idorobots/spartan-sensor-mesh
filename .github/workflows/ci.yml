@@ -56,6 +56,20 @@ jobs:
         working-directory: ./ui
         run: npm run build:ci
 
+  ci-device-tests:
+    needs: setup
+    if: ${{ needs.setup.outputs.deviceAffected == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Run firmware host unit tests
+        run: python3 device/test/run_tests.py --sanitize
+
   ci-device:
     needs: setup
     if: ${{ needs.setup.outputs.deviceAffected == 'true' }}

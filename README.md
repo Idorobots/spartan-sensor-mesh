@@ -127,13 +127,26 @@ The `device` backend can be monitored by hooking it up with a serial cable, and 
 pio run -t monitor
 ```
 
-Run the firmware metrics renderer checks on a host with Python 3 and `g++`:
+Run the firmware unit tests on a host with Python 3 and `g++`:
 
 ```sh
-python3 device/test/run_metrics.py
+python3 device/test/run_tests.py
+# Also check memory safety and undefined behavior (ASan/UBSan):
+python3 device/test/run_tests.py --sanitize
+# Run just one suite or Arduino platform branch:
+python3 device/test/run_tests.py --suite scheduler --platform ESP8266
 ```
 
-These compile the firmware's `Device.cpp` with minimal host Arduino adapters.
+The tests compile the real firmware sources with minimal host Arduino adapters
+for both ESP32 and ESP8266. They cover scheduler time slices, fairness, sleeps,
+timer wraparound, cancellation and task lifetime; reading statistics and error
+recovery; device identity and ownership; linked lists; mesh discovery bookkeeping;
+logging; and Prometheus rendering. A controlled microsecond clock makes timing
+tests deterministic, without hardware or real delays. JSON configuration and
+serialization and the hardware sensor drivers are not exercised by these adapters.
+
+CI runs all host suites with ASan/UBSan. The existing
+`python3 device/test/run_metrics.py` command still runs only the metrics checks.
 Build against both real Arduino cores with `pio run -d device -e esp32dev -e esp12e`.
 
 The `agent` backend can be run in debug mode (ideally via a language server protocol implementation), and utilizes the following extra commands for convenience:

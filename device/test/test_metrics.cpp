@@ -3,10 +3,6 @@
 #include <limits>
 #include "Device.hpp"
 
-TestESP ESP;
-JSONVar undefined;
-TestJSON JSON;
-
 class StringOutput: public Print {
 public:
   std::string body;
