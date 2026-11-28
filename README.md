@@ -79,6 +79,38 @@ The `device` backend expects two configuration files to be present in its filesy
 }
 ```
 
+## Prometheus metrics
+
+Both the ESP8266/ESP32 firmware and the JVM agent expose `GET /api/metrics`
+on their existing HTTP port, without authentication. The response is Prometheus
+text exposition with a gauge for each reading's latest value and counters for
+its errors and measurements:
+
+- `ssm_<sensor_model>_<reading_type>[_<unit>]`
+- `ssm_<sensor_model>_<reading_type>_errors_total`
+- `ssm_<sensor_model>_<reading_type>_measurements_total`
+
+Metric name components are lowercased and sanitized. Each sample includes the
+`group`, `model`, `name`, `reading_name`, and `status` labels. Firmware counters
+reset when the device restarts.
+
+For example, add this to your Prometheus configuration, replacing the address
+with your device's IP or hostname:
+
+```yaml
+scrape_configs:
+  - job_name: spartan-sensor-mesh
+    metrics_path: /api/metrics
+    static_configs:
+      - targets: ['192.168.1.50:80']
+```
+
+To inspect the endpoint directly:
+
+```sh
+curl http://192.168.1.50/api/metrics
+```
+
 ## Development
 
 You can run the UI locally against a sensor in the following way:
@@ -94,6 +126,15 @@ The `device` backend can be monitored by hooking it up with a serial cable, and 
 ```
 pio run -t monitor
 ```
+
+Run the firmware metrics renderer checks on a host with Python 3 and `g++`:
+
+```sh
+python3 device/test/run_metrics.py
+```
+
+These compile the firmware's `Device.cpp` with minimal host Arduino adapters.
+Build against both real Arduino cores with `pio run -d device -e esp32dev -e esp12e`.
 
 The `agent` backend can be run in debug mode (ideally via a language server protocol implementation), and utilizes the following extra commands for convenience:
 

@@ -51,6 +51,7 @@ private:
   void handleApiReset();
   void handleApiMesh();
   void handleApiData();
+  void handleApiMetrics();
   void handleWildcard();
 
   void restoreWiFiConfig();

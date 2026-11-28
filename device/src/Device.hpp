@@ -30,6 +30,7 @@ public:
   virtual String group() const;
   virtual JSONVar toJSONVar() const;
   virtual String toJSON() const;
+  virtual void writeMetrics(Print &output) const;
 };
 
 #endif

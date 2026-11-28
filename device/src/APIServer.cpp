@@ -1,5 +1,34 @@
 #include "APIServer.hpp"
 
+namespace {
+
+class MetricsOutput: public Print {
+private:
+  WebServer &server;
+  char buffer[512];
+  size_t used = 0;
+
+public:
+  MetricsOutput(WebServer &server): server(server) {}
+
+  size_t write(uint8_t value) override {
+    buffer[used++] = value;
+    if (used == sizeof(buffer)) {
+      flushBuffer();
+    }
+    return 1;
+  }
+
+  void flushBuffer() {
+    if (used != 0) {
+      server.sendContent(buffer, used);
+      used = 0;
+    }
+  }
+};
+
+}
+
 APIServer::APIServer(System &s, FS &fs): WebServer(SSM_PORT), system(s), files(fs) {
 }
 
@@ -102,6 +131,18 @@ void APIServer::handleApiData() {
   this->sendJSON(200, body);
 }
 
+void APIServer::handleApiMetrics() {
+  this->system.log().debug("Serving /api/metrics");
+  this->sendHeader(CORS_HEADER, ALLOWED_ORIGIN);
+  this->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  this->send(200, "text/plain; charset=UTF-8", "");
+
+  MetricsOutput output(*this);
+  this->system.device().writeMetrics(output);
+  output.flushBuffer();
+  this->sendContent("");
+}
+
 void APIServer::handleApiMesh() {
   this->system.log().debug("Serving /api/mesh");
   JSONVar mesh;
@@ -160,6 +201,7 @@ void APIServer::begin() {
   this->on("/api/reset",                [this]() { this->handleApiReset(); });
   this->on("/api/mesh",   HTTP_GET,     [this]() { this->handleApiMesh(); });
   this->on("/api/data",                 [this]() { this->handleApiData(); });
+  this->on("/api/metrics", HTTP_GET,     [this]() { this->handleApiMetrics(); });
   this->onNotFound(                     [this]() { this->handleWildcard(); });
   this->serveStatic("/static/",         this->files, "/static/", "max-age=86400");
 }
