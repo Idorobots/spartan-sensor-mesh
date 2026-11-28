@@ -67,8 +67,20 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install PlatformIO Core
+        run: python -m pip install --upgrade platformio
+
       - name: Run firmware host unit tests
-        run: python3 device/test/run_tests.py --sanitize
+        run: >
+          pio test -d device -e native-esp32-sanitize -e native-esp8266-sanitize
+          --junit-output-path device/.pio/native-tests.xml
+
+      - name: Upload firmware unit test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-unit-tests
+          path: device/.pio/native-tests.xml
 
   ci-device:
     needs: setup

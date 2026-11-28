@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <unity.h>
 
 #define CHECK(condition) do { \
   if (!(condition)) throw std::runtime_error( \
@@ -23,19 +24,35 @@ inline bool near(double actual, double expected, double tolerance = 0.00001) {
 
 using TestCase = std::pair<const char *, std::function<void()>>;
 
-inline int runTests(std::initializer_list<TestCase> tests) {
-  unsigned int failures = 0;
-  for (const auto &test : tests) {
-    try {
-      test.second();
-      std::cout << "PASS " << test.first << std::endl;
-    } catch (const std::exception &failure) {
-      failures++;
-      std::cerr << "FAIL " << test.first << ": " << failure.what() << std::endl;
-    }
+namespace host_test {
+static const TestCase *current;
+static std::string failureMessage;
+
+inline void invoke() {
+  failureMessage.clear();
+  try {
+    current->second();
+  } catch (const std::exception &failure) {
+    failureMessage = failure.what();
   }
-  std::cout << tests.size() - failures << "/" << tests.size() << " checks passed.\n";
-  return failures ? 1 : 0;
+  // CHECK throws so C++ fixtures unwind normally. Report to Unity only after
+  // leaving the catch: Unity uses longjmp, which skips C++ destructors.
+  if (!failureMessage.empty()) {
+    UnityFail(failureMessage.c_str(), __LINE__);
+  }
+}
+}
+
+inline int runTests(std::initializer_list<TestCase> tests) {
+  UNITY_BEGIN();
+  for (const auto &test : tests) {
+    host_test::current = &test;
+    // PlatformIO's Unity parser requires whitespace-free test names.
+    std::string name = test.first;
+    for (char &c : name) if (c == ' ') c = '_';
+    UnityDefaultTestRun(host_test::invoke, name.c_str(), __LINE__);
+  }
+  return UNITY_END();
 }
 
 #endif

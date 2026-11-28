@@ -127,26 +127,31 @@ The `device` backend can be monitored by hooking it up with a serial cable, and 
 pio run -t monitor
 ```
 
-Run the firmware unit tests on a host with Python 3 and `g++`:
+Run the firmware unit tests using PlatformIO's native platform on a host with
+`g++` installed. PlatformIO installs the Unity test framework automatically:
 
 ```sh
-python3 device/test/run_tests.py
+pio test -d device -e native-esp32 -e native-esp8266
 # Also check memory safety and undefined behavior (ASan/UBSan):
-python3 device/test/run_tests.py --sanitize
+pio test -d device -e native-esp32-sanitize -e native-esp8266-sanitize
 # Run just one suite or Arduino platform branch:
-python3 device/test/run_tests.py --suite scheduler --platform ESP8266
+pio test -d device -e native-esp8266 -f native/test_scheduler
 ```
 
-The tests compile the real firmware sources with minimal host Arduino adapters
-for both ESP32 and ESP8266. They cover scheduler time slices, fairness, sleeps,
+The native environments compile the real firmware sources with minimal host
+Arduino adapters, selecting the ESP32 and ESP8266 conditional code paths. They
+run locally without a board or upload. The suites under `device/test/native/`
+cover scheduler time slices, fairness, sleeps,
 timer wraparound, cancellation and task lifetime; reading statistics and error
 recovery; device identity and ownership; linked lists; mesh discovery bookkeeping;
 logging; and Prometheus rendering. A controlled microsecond clock makes timing
 tests deterministic, without hardware or real delays. JSON configuration and
 serialization and the hardware sensor drivers are not exercised by these adapters.
 
-CI runs all host suites with ASan/UBSan. The existing
-`python3 device/test/run_metrics.py` command still runs only the metrics checks.
+CI runs all host suites with ASan/UBSan and uploads PlatformIO's JUnit report.
+Use `--junit-output-path <path>` to generate a report locally. The existing
+`python3 device/test/run_tests.py` and `python3 device/test/run_metrics.py`
+commands are compatibility wrappers around `pio test` and now require PlatformIO.
 Build against both real Arduino cores with `pio run -d device -e esp32dev -e esp12e`.
 
 The `agent` backend can be run in debug mode (ideally via a language server protocol implementation), and utilizes the following extra commands for convenience:
