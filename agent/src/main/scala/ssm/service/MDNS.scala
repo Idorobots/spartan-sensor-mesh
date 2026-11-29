@@ -10,7 +10,8 @@ import ssm.Log.*
 
 import scala.concurrent.duration.FiniteDuration
 
-import java.net.InetAddress
+import java.net.{Inet4Address, InetAddress}
+import java.util.Locale
 
 
 trait MDNS {
@@ -23,10 +24,6 @@ trait MDNS {
 object MDNS {
   case class Node(hostname: String, port: Int, address: InetAddress)
 
-  case class BadAddress(message: String) extends Throwable(message)
-
-  val CouldNotDetermineAddress = BadAddress("Could not determine the address of a node.")
-
   def apply(serviceName: String, serviceType: String): MDNS =
     new MDNSImpl(serviceName, serviceType)
 
@@ -38,7 +35,7 @@ object MDNS {
 
     // NOTE These are extracted for mocking in tests.
     protected[service] def scanStream: Stream[IO, Zeroconf.Instance] =
-      Zeroconf.scan[IO](service)
+      MDNSDiscovery.scan(service)
 
     protected[service] def registerStream(name: String, port: Int, ttl: FiniteDuration): Stream[IO, Unit] =
       val instance = Zeroconf.Instance(service, name, port, name, Map.empty, Seq.empty)
@@ -56,23 +53,30 @@ object MDNS {
 
     private[service] def scannerStream(interval: FiniteDuration): Stream[IO, Set[Node]] =
       val single = for
-        instances <- scanStream
+        nodes <- scanStream
           .interruptAfter(interval)
+          .evalMap { instance =>
+            val address = instance.addresses.collectFirst { case ipv4: Inet4Address => ipv4 }
+              .orElse(instance.addresses.find(a => !a.isLinkLocalAddress && !a.isAnyLocalAddress))
+            address match
+              case Some(value) => IO.pure(Some(Node(instance.target, instance.port, value)))
+              case None => log.debug(s"Skipping unresolved mDNS instance '${instance.name}'.").as(None)
+          }
+          .unNone
           .compile
-          .toList
-        nodes <- instances.map { instance =>
-            for
-              address <- IO.fromOption(instance.addresses.headOption)(CouldNotDetermineAddress)
-            yield Node(instance.target, instance.port, address)
-          }.sequence
-        uniq = nodes.toSet
+          .fold(Map.empty[(String, Int), Node]) { (nodes, node) =>
+            nodes.updated((node.hostname.stripSuffix(".").toLowerCase(Locale.ROOT), node.port), node)
+          }
+        uniq = nodes.values.toSet
         _ <- log.debug(s"Updating mesh nodes: ${uniq}")
         _ <- discoveredNodes.set(uniq)
       yield uniq
 
       for
         _ <- log.info(s"Scanning for matching nodes every $interval.").stream
-        scanner <- Stream.repeatEval(single).meteredStartImmediately(interval)
+        scanner <- Stream.repeatEval(single.handleErrorWith { error =>
+          log.error(error)("mDNS scan failed; keeping the last mesh and retrying.") *> discoveredNodes.get
+        }).meteredStartImmediately(interval)
       yield scanner
 
     def responder(name: String, port: Int, ttl: FiniteDuration, retryInterval: FiniteDuration): Resource[IO, Unit] =
