@@ -39,7 +39,7 @@ object Sampler:
             curr <- errorsRef.get
             _ <- errorsRef.set(Errors(curr.count + 1, e.getMessage))
             _ <- statusRef.set(Status.Error)
-            _ <- log.error(s"Could not sample a value: ${e.getMessage}")
+            _ <- log.error(s"Could not sample $name: ${e.getMessage}")
           yield None
       }).meteredStartImmediately(samplingInterval)
         .unNone

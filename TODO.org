@@ -1,0 +1,11 @@
+* DONE Prometheus metrics endpoint
+* DONE Agent discovery is hit-or-miss
+:LOGBOOK:
+- State "DONE"       from              [2026-12-10 Thu 14:37]
+:END:
+Mostly miss - doesn't find half the SSM nodes on the network.
+* DONE Device tests
+:LOGBOOK:
+- State "DONE"       from              [2026-12-10 Thu 14:43]
+:END:
+* Firmware releases

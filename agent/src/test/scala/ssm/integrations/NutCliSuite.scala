@@ -1,49 +1,54 @@
 package ssm.integrations
 
 import cats.effect.*
-import io.circe.*
-import io.circe.syntax.*
-import io.circe.generic.auto.*
-import fs2.Stream
-import org.http4s.*
-import org.http4s.client.*
-import org.http4s.client.dsl.io.*
-import org.http4s.circe.CirceEntityEncoder.*
-import org.http4s.dsl.io.*
-import org.http4s.implicits.*
-import org.http4s.server.*
-import org.http4s.server.blaze.*
-import org.http4s.headers.*
-import org.http4s.syntax.all.*
 import munit.*
 
 class NUTCliSuite extends CatsEffectSuite:
 
   val ups = "usbhid@localhost"
 
+  def shell(result: IO[NUTCli.CommandResult]): NUTCli.Shell =
+    new NUTCli.Shell() {
+      override def exec(cmd: String, args: String*): IO[NUTCli.CommandResult] =
+        result
+    }
+
+  def successful(stdout: String, stderr: String = ""): NUTCli.Shell =
+    shell(IO.pure(NUTCli.CommandResult(0, stdout, stderr)))
+
+  def failed(exitCode: Int, stdout: String = "", stderr: String = ""): NUTCli.Shell =
+    shell(IO.pure(NUTCli.CommandResult(exitCode, stdout, stderr)))
+
+  def assertFailure[A](io: IO[A], expected: Throwable): IO[Unit] =
+    io.attempt.map {
+      case Left(error) => assertEquals(error, expected)
+      case Right(value) => fail(s"Expected a failure, but got: $value")
+    }
+
   val mockedShell = new NUTCli.Shell() {
-    override def exec(cmd: String, args: String*): IO[String] =
+    override def exec(cmd: String, args: String*): IO[NUTCli.CommandResult] =
       args.toList match {
-        case usp :: Nil =>
-          IO("""
+        case `ups` :: Nil =>
+          IO.pure(NUTCli.CommandResult(0, """
           |battery.charge: 100
           |battery.charge.low: 10
           |battery.charge.warning: 20
-          |""".stripMargin)
-        case ups :: "battery.charge" :: Nil =>
-          IO("100\n")
+          |""".stripMargin, ""))
+        case `ups` :: "battery.charge" :: Nil =>
+          IO.pure(NUTCli.CommandResult(0, "100\n", ""))
         case _ =>
-          IO("Error: old-style variable names are not supported\n")
-        }
+          IO.pure(NUTCli.CommandResult(0, "Error: old-style variable names are not supported\n", ""))
+      }
   }
 
-  val badShell = new NUTCli.Shell() {
-    override def exec(cmd: String, args: String*): IO[String] =
-      IO("zsh: command not found: upsc")
+  val missingUpscShell = new NUTCli.Shell() {
+    override def exec(cmd: String, args: String*): IO[NUTCli.CommandResult] =
+      IO.raiseError(new java.io.IOException(
+        "Cannot run program \"upsc\": error=2, No such file or directory"
+      ))
   }
 
   val cli = new NUTCli.NUTCliImpl(mockedShell)
-  val badCli = new NUTCli.NUTCliImpl(badShell)
 
   test("Fetches all the variables.") {
     cli.fetchAll(ups).map { result =>
@@ -55,12 +60,12 @@ class NUTCliSuite extends CatsEffectSuite:
     }
   }
 
-  test("Handles bad output when fetching all variables.") {
-    badCli.fetchAll(ups).map { result =>
-    assert(false)
-    }.handleError { error =>
-      assertEquals(error, NUTCli.BadVariable("Could not parse variable: zsh: command not found: upsc"))
-    }
+  test("Handles a failed command when fetching all variables.") {
+    val cli = new NUTCli.NUTCliImpl(failed(1, stderr = "Error: Driver not connected\n"))
+
+    assertFailure(cli.fetchAll(ups), NUTCli.CommandFailed(
+      "NUT query failed for usbhid@localhost (upsc exit 1): Error: Driver not connected"
+    ))
   }
 
   test("Fetches the right variable.") {
@@ -70,17 +75,88 @@ class NUTCliSuite extends CatsEffectSuite:
   }
 
   test("Handles invalid variable names.") {
-    cli.fetch(ups, "battery.charge.dunno").map { result =>
-      assert(false)
-    }.handleError { error =>
-      assertEquals(error, NUTCli.BadVariable("Could not parse variable value: Error: old-style variable names are not supported"))
+    assertFailure(cli.fetch(ups, "battery.charge.dunno"), NUTCli.BadVariable(
+      "Invalid NUT numeric value for usbhid@localhost, variable battery.charge.dunno: " +
+        "\"Error: old-style variable names are not supported\""
+    ))
+  }
+
+  test("Accepts surrounding whitespace and trailing newlines.") {
+    val cli = new NUTCli.NUTCliImpl(successful("  \n 100 \n\n"))
+
+    cli.fetch(ups, "battery.charge").map { result =>
+      assertEquals(result, 100.0)
     }
   }
 
-  test("Handles bad upsc output when fetching a single variable.") {
-    badCli.fetch(ups, "battery.charge.dunno").map { result =>
-      assert(false)
-    }.handleError { error =>
-      assertEquals(error, NUTCli.BadVariable("Could not parse variable value: zsh: command not found: upsc"))
+  test("Accepts numeric output accompanied by stderr warnings.") {
+    val cli = new NUTCli.NUTCliImpl(successful("100\n", "Warning: something is odd\n"))
+
+    cli.fetch(ups, "battery.charge").map { result =>
+      assertEquals(result, 100.0)
+    }
+  }
+
+  test("Reports a nonzero exit with stderr and empty stdout.") {
+    val cli = new NUTCli.NUTCliImpl(failed(1, stderr = "Error: Driver not connected\n"))
+
+    assertFailure(cli.fetch(ups, "battery.charge"), NUTCli.CommandFailed(
+      "NUT query failed for usbhid@localhost, variable battery.charge " +
+        "(upsc exit 1): Error: Driver not connected"
+    ))
+  }
+
+  test("Reports a nonzero exit with no diagnostic output.") {
+    val cli = new NUTCli.NUTCliImpl(failed(2))
+
+    assertFailure(cli.fetch(ups, "battery.charge"), NUTCli.CommandFailed(
+      "NUT query failed for usbhid@localhost, variable battery.charge " +
+        "(upsc exit 2): no diagnostic output"
+    ))
+  }
+
+  test("Uses stdout as diagnostic context when stderr is empty.") {
+    val cli = new NUTCli.NUTCliImpl(failed(1, stdout = "Error: old-style variable names are not supported\n"))
+
+    assertFailure(cli.fetch(ups, "battery.charge"), NUTCli.CommandFailed(
+      "NUT query failed for usbhid@localhost, variable battery.charge " +
+        "(upsc exit 1): Error: old-style variable names are not supported"
+    ))
+  }
+
+  test("Reports an empty successful value.") {
+    val cli = new NUTCli.NUTCliImpl(successful("\n"))
+
+    assertFailure(cli.fetch(ups, "battery.charge"), NUTCli.BadVariable(
+      "NUT query for usbhid@localhost, variable battery.charge succeeded but returned an empty value"
+    ))
+  }
+
+  test("Reports a malformed successful value.") {
+    val cli = new NUTCli.NUTCliImpl(successful("unexpected text\n"))
+
+    assertFailure(cli.fetch(ups, "battery.charge"), NUTCli.BadVariable(
+      "Invalid NUT numeric value for usbhid@localhost, variable battery.charge: \"unexpected text\""
+    ))
+  }
+
+  test("Reports a launch failure as an execution failure.") {
+    val cli = new NUTCli.NUTCliImpl(missingUpscShell)
+
+    assertFailure(cli.fetch(ups, "battery.charge"), NUTCli.CommandFailed(
+      "NUT query failed for usbhid@localhost, variable battery.charge " +
+        "(upsc could not be executed): Cannot run program \"upsc\": " +
+        "error=2, No such file or directory"
+    ))
+  }
+
+  test("Bounds long diagnostic output.") {
+    val cli = new NUTCli.NUTCliImpl(failed(1, stderr = "x" * 1000))
+
+    cli.fetch(ups, "battery.charge").attempt.map {
+      case Left(error) =>
+        assert(error.getMessage.contains("[truncated, 1000 characters]"))
+        assert(error.getMessage.length < 700)
+      case Right(value) => fail(s"Expected a failure, but got: $value")
     }
   }

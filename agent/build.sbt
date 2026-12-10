@@ -9,7 +9,7 @@ lazy val root = project
   .in(file("."))
   .settings(
     name := "Spartan Sensor Mesh",
-    version := "0.2.1",
+    version := "0.2.2",
 
     scalaVersion := scala3Version,
 
